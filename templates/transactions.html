@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>История транзакций</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📝 История</h1>
+            <div class="user-info">
+                <span>@{{ username }}</span>
+                <a href="{{ url_for('home') }}" class="back-btn">← Назад</a>
+            </div>
+        </header>
+        
+        {% if transactions %}
+        <div class="transactions-list">
+            {% for trans in transactions %}
+            <div class="transaction-item">
+                <div class="transaction-icon">
+                    {% if trans.type == 'deposit' or trans.type == 'transfer_in' or trans.type == 'admin_give' %}💰
+                    {% elif trans.type == 'withdraw' or trans.type == 'transfer_out' %}📤
+                    {% else %}💸{% endif %}
+                </div>
+                <div class="transaction-info">
+                    <div class="transaction-type">
+                        {% if trans.type == 'deposit' %}Пополнение
+                        {% elif trans.type == 'transfer_in' %}Входящий перевод
+                        {% elif trans.type == 'transfer_out' %}Исходящий перевод
+                        {% elif trans.type == 'admin_give' %}Начисление
+                        {% else %}{{ trans.type }}{% endif %}
+                    </div>
+                    <div class="transaction-desc">{{ trans.description or 'Без описания' }}</div>
+                    <div class="transaction-date">{{ trans.date }}</div>
+                </div>
+                <div class="transaction-amount {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}positive{% else %}negative{% endif %}">
+                    {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}+{% else %}-{% endif %}{{ "%.2f"|format(trans.amount) }} ₽
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <div style="font-size: 48px; margin-bottom: 16px;">📭</div>
+            <p>История транзакций пуста</p>
+        </div>
+        {% endif %}
+    </div>
+</body>
+</html>

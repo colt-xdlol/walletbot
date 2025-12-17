@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Кошелек</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    </style>
+</head>
+<body class="wallet-body">
+    <!-- Top Navigation -->
+    <div class="top-bar">
+        <button class="icon-btn" onclick="toggleFullscreen()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+            </svg>
+        </button>
+        <div class="profile-section">
+            {% if avatar_url %}
+            <img class="profile-avatar-img" src="{{ avatar_url }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+            <div class="profile-avatar" style="display: none;">{{ username[0]|upper }}</div>
+            {% else %}
+            <div class="profile-avatar">{{ username[0]|upper }}</div>
+            {% endif %}
+            <span class="profile-name">@{{ username }}</span>
+        </div>
+        <a href="{{ url_for('logout') }}" class="icon-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                <polyline points="16 17 21 12 16 7"></polyline>
+                <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+        </a>
+    </div>
+    
+    <div class="wallet-container">
+        <!-- Balance Card -->
+        <div class="balance-card-main">
+            <div class="balance-section">
+                <div class="balance-label">Общий баланс</div>
+                <div class="balance-main">
+                    <span class="balance-amount" id="balanceAmount">{{ "%.2f"|format(balance) }}</span>
+                    <span class="currency-symbol">₽</span>
+                </div>
+            </div>
+            <button class="eye-btn" onclick="toggleBalance()" id="eyeBtn">👁</button>
+        </div>
+        
+        <!-- Action Buttons -->
+        <div class="action-buttons">
+            <button class="action-circle" onclick="showDepositModal()">
+                <div class="action-icon">↓</div>
+                <div class="action-label">Пополнить</div>
+            </button>
+            <button class="action-circle" onclick="showWithdrawModal()">
+                <div class="action-icon">↑</div>
+                <div class="action-label">Перевод</div>
+            </button>
+            <button class="action-circle" onclick="showExchangeModal()">
+                <div class="action-icon">⇄</div>
+                <div class="action-label">Обмен</div>
+            </button>
+            <button class="action-circle" onclick="showMarketModal()">
+                <div class="action-icon">📊</div>
+                <div class="action-label">Биржа</div>
+            </button>
+        </div>
+        
+        <!-- Quick Actions -->
+        <div class="quick-actions">
+            <div class="quick-action-btn" onclick="copyWalletAddress()">
+                <div class="quick-action-icon">📋</div>
+                <div class="quick-action-text">Мой адрес</div>
+            </div>
+            <a href="{{ url_for('transactions') }}" class="quick-action-btn" style="text-decoration: none;">
+                <div class="quick-action-icon">📝</div>
+                <div class="quick-action-text">История</div>
+            </a>
+        </div>
+        
+        <!-- Transactions -->
+        <div class="transactions-section">
+            <div class="section-header">
+                <h3 class="section-title">История операций</h3>
+                <a href="{{ url_for('transactions') }}" class="section-link">Все →</a>
+            </div>
+            {% if transactions %}
+            <div class="transactions-list">
+                {% for trans in transactions[:10] %}
+                <div class="transaction-item">
+                    <div class="transaction-icon">
+                        {% if trans.type == 'deposit' or trans.type == 'transfer_in' or trans.type == 'admin_give' %}💰
+                        {% elif trans.type == 'withdraw' or trans.type == 'transfer_out' %}📤
+                        {% else %}💸{% endif %}
+                    </div>
+                    <div class="transaction-info">
+                        <div class="transaction-type">
+                            {% if trans.type == 'deposit' %}Пополнение
+                            {% elif trans.type == 'transfer_in' %}Входящий перевод
+                            {% elif trans.type == 'transfer_out' %}Исходящий перевод
+                            {% elif trans.type == 'admin_give' %}Начисление
+                            {% else %}{{ trans.type }}{% endif %}
+                        </div>
+                        <div class="transaction-date">{{ trans.date }}</div>
+                    </div>
+                    <div class="transaction-amount {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}positive{% else %}negative{% endif %}">
+                        {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}+{% else %}-{% endif %}{{ "%.2f"|format(trans.amount) }} ₽
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state" style="padding: 40px 20px;">
+                <div style="font-size: 40px; margin-bottom: 12px;">📭</div>
+                <p>Нет операций</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Deposit Modal -->
+    <div id="depositModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-handle"></div>
+            <span class="close" onclick="closeModal('depositModal')">&times;</span>
+            <h2>Пополнить баланс</h2>
+            <div class="deposit-info">
+                <p>Отправьте <span class="highlight">торты</span> на аккаунт:</p>
+                <code onclick="copyToClipboard('@amaral')">@amaral</code>
+                <p style="margin-top: 12px; font-size: 12px;">Нажмите, чтобы скопировать</p>
+            </div>
+            <form id="depositForm">
+                <div class="form-group">
+                    <label>Сумма пополнения (₽)</label>
+                    <input type="number" step="0.01" min="10" max="100000" id="depositAmount" placeholder="Введите сумму" required>
+                </div>
+                <button type="submit" class="btn-primary">Создать заявку</button>
+            </form>
+            <p style="margin-top: 16px; color: var(--text-muted); font-size: 12px; text-align: center;">
+                После отправки тортов ожидайте подтверждения
+            </p>
+        </div>
+    </div>
+    
+    <!-- Withdraw/Transfer Modal -->
+    <div id="withdrawModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-handle"></div>
+            <span class="close" onclick="closeModal('withdrawModal')">&times;</span>
+            <h2>Перевод средств</h2>
+            <form id="withdrawForm">
+                <div class="form-group">
+                    <label>Адрес получателя</label>
+                    <input type="text" id="recipientAddress" placeholder="W..." required>
+                </div>
+                <div class="form-group">
+                    <label>Сумма (₽)</label>
+                    <input type="number" step="0.01" min="0.01" id="withdrawAmount" placeholder="0.00" required>
+                </div>
+                <button type="submit" class="btn-primary">Отправить</button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Exchange Modal -->
+    <div id="exchangeModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-handle"></div>
+            <span class="close" onclick="closeModal('exchangeModal')">&times;</span>
+            <h2>Обмен валют</h2>
+            <div style="text-align: center; padding: 40px 0; color: var(--text-muted);">
+                <div style="font-size: 48px; margin-bottom: 16px;">🔄</div>
+                <p>Функция в разработке</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Market Modal -->
+    <div id="marketModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-handle"></div>
+            <span class="close" onclick="closeModal('marketModal')">&times;</span>
+            <h2>Биржа</h2>
+            <div style="text-align: center; padding: 40px 0; color: var(--text-muted);">
+                <div style="font-size: 48px; margin-bottom: 16px;">📈</div>
+                <p>Функция в разработке</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Success Modal -->
+    <div id="successModal" class="modal">
+        <div class="modal-content success-modal">
+            <div class="success-icon">✅</div>
+            <h2 class="success-title">Успешно!</h2>
+            <p class="success-message" id="successMessage"></p>
+            <button class="btn-primary" onclick="closeModal('successModal')">Закрыть</button>
+        </div>
+    </div>
+    
+    <script>
+        const walletAddress = '{{ wallet_address }}';
+        let balanceVisible = true;
+        const originalBalance = {{ balance }};
+        
+        function toggleBalance() {
+            balanceVisible = !balanceVisible;
+            const balanceEl = document.getElementById('balanceAmount');
+            const eyeBtn = document.getElementById('eyeBtn');
+            
+            if (balanceVisible) {
+                balanceEl.textContent = originalBalance.toFixed(2);
+                eyeBtn.textContent = '👁';
+            } else {
+                balanceEl.textContent = '••••';
+                eyeBtn.textContent = '👁‍🗨';
+            }
+        }
+        
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                document.exitFullscreen();
+            }
+        }
+        
+        function copyWalletAddress() {
+            navigator.clipboard.writeText(walletAddress).then(() => {
+                alert('Адрес скопирован:\n' + walletAddress);
+            });
+        }
+        
+        function copyToClipboard(text) {
+            navigator.clipboard.writeText(text).then(() => {
+                alert('Скопировано: ' + text);
+            });
+        }
+        
+        function showDepositModal() {
+            document.getElementById('depositModal').style.display = 'flex';
+        }
+        
+        function showWithdrawModal() {
+            document.getElementById('withdrawModal').style.display = 'flex';
+        }
+        
+        function showExchangeModal() {
+            document.getElementById('exchangeModal').style.display = 'flex';
+        }
+        
+        function showMarketModal() {
+            document.getElementById('marketModal').style.display = 'flex';
+        }
+        
+        function closeModal(modalId) {
+            document.getElementById(modalId).style.display = 'none';
+        }
+        
+        function showSuccessModal(message) {
+            document.getElementById('successMessage').textContent = message;
+            document.getElementById('successModal').style.display = 'flex';
+        }
+        
+        // Close modal on backdrop click
+        window.onclick = function(event) {
+            if (event.target.classList.contains('modal')) {
+                event.target.style.display = 'none';
+            }
+        }
+        
+        // Deposit form
+        document.getElementById('depositForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const amount = parseFloat(document.getElementById('depositAmount').value);
+            
+            if (amount <= 0) {
+                alert('Введите корректную сумму');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/deposit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ amount: amount })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    closeModal('depositModal');
+                    showSuccessModal(data.message);
+                    document.getElementById('depositAmount').value = '';
+                } else {
+                    alert('Ошибка: ' + data.error);
+                }
+            } catch (error) {
+                alert('Ошибка соединения');
+            }
+        });
+        
+        // Withdraw form
+        document.getElementById('withdrawForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const recipientAddress = document.getElementById('recipientAddress').value.trim();
+            const amount = parseFloat(document.getElementById('withdrawAmount').value);
+            
+            if (!recipientAddress) {
+                alert('Введите адрес получателя');
+                return;
+            }
+            
+            if (amount <= 0) {
+                alert('Введите корректную сумму');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/transfer', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        recipient_address: recipientAddress,
+                        amount: amount,
+                        description: ''
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    closeModal('withdrawModal');
+                    showSuccessModal(data.message);
+                    document.getElementById('recipientAddress').value = '';
+                    document.getElementById('withdrawAmount').value = '';
+                    setTimeout(() => location.reload(), 2000);
+                } else {
+                    alert('Ошибка: ' + data.error);
+                }
+            } catch (error) {
+                alert('Ошибка соединения');
+            }
+        });
+    </script>
+</body>
+</html>

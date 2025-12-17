@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Вход в кошелек</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-box">
+            <div class="login-logo">
+                <div class="logo-icon">💰</div>
+            </div>
+            <h1>Кошелек</h1>
+            
+            {% if step == 'username' or not step %}
+            <p class="subtitle">Введите ваш Telegram username</p>
+            
+            {% if error %}
+            <div class="error-message">{{ error }}</div>
+            {% endif %}
+            
+            <form method="POST" action="{{ url_for('login') }}">
+                <div class="form-group">
+                    <input type="text" name="username" placeholder="username (без @)" required autofocus>
+                </div>
+                <button type="submit" class="btn-primary">Получить код</button>
+            </form>
+            
+            <div class="divider"><span>или</span></div>
+            
+            <form id="quickLoginForm">
+                <div class="form-group">
+                    <input type="text" id="quickUsername" placeholder="username (без @)" required>
+                </div>
+                <div class="form-group">
+                    <input type="password" id="quickPassword" placeholder="Пароль" required>
+                </div>
+                <button type="submit" class="btn-primary">Войти по паролю</button>
+            </form>
+            
+            <div class="help-text">
+                <p>📱 Убедитесь, что вы начали диалог с ботом</p>
+            </div>
+            
+            {% elif step == 'code' %}
+            <p class="subtitle">Введите код из Telegram</p>
+            <p class="subtitle-small">Код отправлен на @{{ username }}</p>
+            
+            {% if error %}
+            <div class="error-message">{{ error }}</div>
+            {% endif %}
+            
+            <form method="POST" action="{{ url_for('login') }}">
+                <div class="form-group">
+                    <input type="text" name="code" placeholder="Введите код" required autofocus maxlength="8" style="text-align: center; font-size: 24px; letter-spacing: 4px;">
+                </div>
+                <button type="submit" class="btn-primary">Продолжить</button>
+            </form>
+            
+            <div class="help-text">
+                <p>🔑 Проверьте сообщения от бота</p>
+            </div>
+            
+            {% elif step == 'register_password' %}
+            <p class="subtitle">Создайте пароль</p>
+            <p class="subtitle-small">@{{ username }}</p>
+            
+            {% if error %}
+            <div class="error-message">{{ error }}</div>
+            {% endif %}
+            
+            <form method="POST" action="{{ url_for('login') }}">
+                <div class="form-group">
+                    <label>Пароль (мин. 4 символа)</label>
+                    <input type="password" name="password" placeholder="Введите пароль" required autofocus>
+                </div>
+                <div class="form-group">
+                    <label>Подтвердите пароль</label>
+                    <input type="password" name="password_confirm" placeholder="Повторите пароль" required>
+                </div>
+                <button type="submit" class="btn-primary">Зарегистрироваться</button>
+            </form>
+            
+            {% elif step == 'password' %}
+            <p class="subtitle">Введите пароль</p>
+            <p class="subtitle-small">@{{ username }}</p>
+            
+            {% if error %}
+            <div class="error-message">{{ error }}</div>
+            {% endif %}
+            
+            <form method="POST" action="{{ url_for('login') }}">
+                <div class="form-group">
+                    <input type="password" name="password" placeholder="Пароль" required autofocus>
+                </div>
+                <button type="submit" class="btn-primary">Войти</button>
+            </form>
+            
+            <div class="help-text">
+                <p>🔒 Введите пароль от аккаунта</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <script>
+        document.getElementById('quickLoginForm')?.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const username = document.getElementById('quickUsername').value.trim().toLowerCase();
+            const password = document.getElementById('quickPassword').value;
+            
+            if (!username || !password) {
+                alert('Заполните все поля');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/login_direct', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    window.location.href = data.redirect;
+                } else {
+                    alert('Ошибка: ' + data.error);
+                }
+            } catch (error) {
+                alert('Ошибка соединения');
+            }
+        });
+    </script>
+</body>
+</html>
