@@ -44,7 +44,7 @@
                 <div class="balance-label">Общий баланс</div>
                 <div class="balance-main">
                     <span class="balance-amount" id="balanceAmount">{{ "%.2f"|format(balance) }}</span>
-                    <span class="currency-symbol">₽</span>
+                    <span class="currency-symbol">USD</span>
                 </div>
             </div>
             <button class="eye-btn" onclick="toggleBalance()" id="eyeBtn">👁</button>
@@ -108,7 +108,7 @@
                         <div class="transaction-date">{{ trans.date }}</div>
                     </div>
                     <div class="transaction-amount {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}positive{% else %}negative{% endif %}">
-                        {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}+{% else %}-{% endif %}{{ "%.2f"|format(trans.amount) }} ₽
+                        {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}+{% else %}-{% endif %}{{ "%.2f"|format(trans.amount) }} USD
                     </div>
                 </div>
                 {% endfor %}
@@ -135,7 +135,7 @@
             </div>
             <form id="depositForm">
                 <div class="form-group">
-                    <label>Сумма пополнения (₽)</label>
+                    <label>Сумма пополнения (USD)</label>
                     <input type="number" step="0.01" min="10" max="100000" id="depositAmount" placeholder="Введите сумму" required>
                 </div>
                 <button type="submit" class="btn-primary">Создать заявку</button>
@@ -158,7 +158,7 @@
                     <input type="text" id="recipientAddress" placeholder="W..." required>
                 </div>
                 <div class="form-group">
-                    <label>Сумма (₽)</label>
+                    <label>Сумма (USD)</label>
                     <input type="number" step="0.01" min="0.01" id="withdrawAmount" placeholder="0.00" required>
                 </div>
                 <button type="submit" class="btn-primary">Отправить</button>

@@ -236,7 +236,7 @@ def start_bot(message):
                 tg_id,
                 f"👋 <b>Добро пожаловать в кошелек!</b>\n\n"
                 f"Ваш username: <code>@{username}</code>\n"
-                f"💰 Баланс: <b>{balance:.2f} ₽</b>\n"
+                f"💰 Баланс: <b>{balance:.2f} USD</b>\n"
                 f"📍 Адрес кошелька:\n<code>{wallet_address}</code>\n\n"
                 f"Для входа на сайт:\n"
                 f"1. Введите ваш username на сайте\n"
@@ -269,7 +269,7 @@ def start_bot(message):
                 tg_id,
                 f"👋 <b>Добро пожаловать в кошелек!</b>\n\n"
                 f"Ваш username: <code>@{username}</code>\n"
-                f"💰 Баланс: <b>{balance:.2f} ₽</b>\n"
+                f"💰 Баланс: <b>{balance:.2f} USD</b>\n"
                 f"📍 Адрес кошелька:\n<code>{wallet_address}</code>\n\n"
                 f"Для входа на сайт:\n"
                 f"1. Введите ваш username на сайте\n"
@@ -311,7 +311,7 @@ def balance_bot(message):
         
         bot.send_message(
             tg_id,
-            f"💰 <b>Ваш баланс:</b> <code>{balance:.2f} ₽</code>",
+            f"💰 <b>Ваш баланс:</b> <code>{balance:.2f} USD</code>",
             parse_mode='HTML'
         )
     except Exception as e:
@@ -351,7 +351,7 @@ def confirm_deposit(message):
         
         c.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (amount, user_id))
         c.execute("UPDATE deposit_requests SET status = 'confirmed' WHERE id = ?", (request_id,))
-        add_transaction(c, user_id, 'deposit', amount, f'Пополнение баланса на {amount:.2f} ₽')
+        add_transaction(c, user_id, 'deposit', amount, f'Пополнение баланса на {amount:.2f} USD')
         conn.commit()
         
         c.execute("SELECT tg_id, balance FROM users WHERE id = ?", (user_id,))
@@ -362,14 +362,14 @@ def confirm_deposit(message):
                 bot.send_message(
                     user_data[0],
                     f"✅ <b>Пополнение подтверждено!</b>\n\n"
-                    f"💰 Сумма: <b>{amount:.2f} ₽</b>\n"
-                    f"💳 Новый баланс: <b>{user_data[1]:.2f} ₽</b>",
+                    f"💰 Сумма: <b>{amount:.2f} USD</b>\n"
+                    f"💳 Новый баланс: <b>{user_data[1]:.2f} USD</b>",
                     parse_mode='HTML'
                 )
             except Exception as e:
                 print(f"Ошибка отправки уведомления пользователю: {e}")
         
-        bot.send_message(message.chat.id, f"✅ Заявка #{request_id} подтверждена! Баланс пользователя пополнен на {amount:.2f} ₽")
+        bot.send_message(message.chat.id, f"✅ Заявка #{request_id} подтверждена! Баланс пользователя пополнен на {amount:.2f} USD")
     except Exception as e:
         print(f"Ошибка в confirm_deposit: {e}")
         bot.send_message(message.chat.id, "❌ Произошла ошибка.")
@@ -417,7 +417,7 @@ def reject_deposit(message):
                 bot.send_message(
                     user_data[0],
                     f"❌ <b>Заявка на пополнение отклонена</b>\n\n"
-                    f"💰 Сумма: <b>{amount:.2f} ₽</b>\n\n"
+                    f"💰 Сумма: <b>{amount:.2f} USD</b>\n\n"
                     f"Обратитесь к администратору для уточнения причины.",
                     parse_mode='HTML'
                 )
@@ -470,7 +470,7 @@ def history_bot(message):
         for trans in transactions:
             trans_type, amount, desc, created_at = trans
             icon = "➕" if trans_type == "deposit" else "➖" if trans_type == "withdraw" else "💸"
-            msg += f"{icon} <b>{trans_type.upper()}</b>: {amount:.2f} ₽\n"
+            msg += f"{icon} <b>{trans_type.upper()}</b>: {amount:.2f} USD\n"
             if desc:
                 msg += f"   {desc}\n"
             msg += f"   <i>{created_at}</i>\n\n"
@@ -785,7 +785,7 @@ def deposit():
         if amount < min_dep or amount > max_dep:
             return jsonify({
                 'success': False,
-                'error': f'Сумма должна быть от {min_dep:.2f} до {max_dep:.2f} ₽'
+                'error': f'Сумма должна быть от {min_dep:.2f} до {max_dep:.2f} USD'
             }), 400
         
         c.execute("INSERT INTO deposit_requests (user_id, amount) VALUES (?, ?)", 
@@ -803,7 +803,7 @@ def deposit():
                 bot.send_message(
                     user_tg_id,
                     f"📥 <b>Заявка на пополнение создана!</b>\n\n"
-                    f"💰 Сумма: <b>{amount:.2f} ₽</b>\n\n"
+                    f"💰 Сумма: <b>{amount:.2f} USD</b>\n\n"
                     f"📍 Отправьте <b>{amount:.2f}</b> тортов на аккаунт:\n"
                     f"<code>@amaral</code>\n\n"
                     f"⏳ После отправки ожидайте подтверждения администратора.",
@@ -817,7 +817,7 @@ def deposit():
                 ADMIN_TG_ID,
                 f"📥 <b>Новая заявка на пополнение!</b>\n\n"
                 f"👤 Пользователь: @{username}\n"
-                f"💰 Сумма: <b>{amount:.2f} ₽</b>\n"
+                f"💰 Сумма: <b>{amount:.2f} USD</b>\n"
                 f"🆔 ID заявки: {request_id}\n\n"
                 f"Для подтверждения: /confirm_{request_id}\n"
                 f"Для отклонения: /reject_{request_id}",
@@ -886,8 +886,8 @@ def transfer():
         c.execute("UPDATE users SET balance = balance - ? WHERE id = ?", (amount, session['user_id']))
         c.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (amount, recipient_id))
         
-        desc_sender = f'Перевод пользователю @{recipient_username}: {amount:.2f} ₽' + (f' ({description})' if description else '')
-        desc_recipient = f'Перевод от @{session["username"]}: {amount:.2f} ₽' + (f' ({description})' if description else '')
+        desc_sender = f'Перевод пользователю @{recipient_username}: {amount:.2f} USD' + (f' ({description})' if description else '')
+        desc_recipient = f'Перевод от @{session["username"]}: {amount:.2f} USD' + (f' ({description})' if description else '')
         
         add_transaction(c, session['user_id'], 'transfer_out', amount, desc_sender)
         add_transaction(c, recipient_id, 'transfer_in', amount, desc_recipient)
@@ -903,7 +903,7 @@ def transfer():
                 bot.send_message(
                     recipient_tg_id,
                     f"💰 <b>Получен перевод!</b>\n\n"
-                    f"Сумма: <b>{amount:.2f} ₽</b>\n"
+                    f"Сумма: <b>{amount:.2f} USD</b>\n"
                     f"От адреса: <code>{sender_address}</code>\n"
                     f"От пользователя: @{session['username']}\n"
                     f"{f'Комментарий: {escape(description)}' if description else ''}\n\n"
@@ -916,7 +916,7 @@ def transfer():
         return jsonify({
             'success': True,
             'new_balance': new_balance,
-            'message': f'✅ Успешно! Вы перевели {amount:.2f} ₽ на адрес {recipient_address}',
+            'message': f'✅ Успешно! Вы перевели {amount:.2f} USD на адрес {recipient_address}',
             'recipient_username': recipient_username
         })
     except Exception as e:
@@ -1051,7 +1051,7 @@ def admin_give_balance():
         
         user_id = user[0]
         c.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (amount, user_id))
-        add_transaction(c, user_id, 'admin_give', amount, f'Выдача администратором: {amount:.2f} ₽')
+        add_transaction(c, user_id, 'admin_give', amount, f'Выдача администратором: {amount:.2f} USD')
         
         conn.commit()
         return jsonify({'success': True})
