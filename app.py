@@ -1,33 +1,63 @@
 import os
 import json
-import random
+import hmac
+import math
+import re
+import secrets
 import string
 import time
 import sqlite3
 import threading
 import hashlib
-from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from contextlib import closing
+from html import escape
+from io import BytesIO
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, send_file, abort
 from telebot import TeleBot
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
-app.secret_key = os.urandom(24).hex()
+app_secret = os.environ.get('FLASK_SECRET_KEY', '')
+if len(app_secret) < 32:
+    raise RuntimeError('Set FLASK_SECRET_KEY to a secret of at least 32 characters.')
+app.config.update(
+    SECRET_KEY=app_secret,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', '1') != '0',
+)
 
-BOT_TOKEN = os.environ.get('BOT_TOKEN', 'YOUR_BOT_TOKEN_HERE')
-
-if BOT_TOKEN == 'YOUR_BOT_TOKEN_HERE':
-    BOT_TOKEN = '5001151811:AAHRJlZWTSMM2mLShVyoSIqa3Igx_1CxlAI/test'
-    print("⚠️ Используется токен из кода. Для продакшена используйте переменную окружения BOT_TOKEN")
-
+BOT_TOKEN = os.environ.get('BOT_TOKEN', '').strip()
 if ':' not in BOT_TOKEN:
-    raise ValueError('Токен бота должен содержать двоеточие. Формат: номер:токен')
-
+    raise RuntimeError('Set BOT_TOKEN to the token from BotFather.')
 bot = TeleBot(BOT_TOKEN)
 
-ADMIN_TG_ID = 5000479220
+ADMIN_TG_ID = int(os.environ.get('ADMIN_TG_ID', '0'))
+ADMIN_LOGIN_CODE = os.environ.get('ADMIN_LOGIN_CODE', '')
+if ADMIN_LOGIN_CODE and not re.fullmatch(r'[a-z0-9_-]{32,128}', ADMIN_LOGIN_CODE):
+    raise RuntimeError('ADMIN_LOGIN_CODE must be 32–128 lowercase URL-safe characters.')
+DB_PATH = os.environ.get('WALLET_DB_PATH', 'wallet.db')
+
+
+def connect_db():
+    return sqlite3.connect(DB_PATH, timeout=5)
+
+
+def read_json():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def positive_amount(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return amount if math.isfinite(amount) and amount > 0 else None
+
 
 def init_db():
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     c.execute('''CREATE TABLE IF NOT EXISTS users (
@@ -88,7 +118,7 @@ def init_db():
         max_withdraw REAL DEFAULT 50000.0
     )''')
     
-    c.execute("INSERT OR IGNORE INTO settings (min_deposit, max_deposit, min_withdraw, max_withdraw) VALUES (10.0, 100000.0, 50.0, 50000.0)")
+    c.execute("INSERT OR IGNORE INTO settings (id) VALUES (1)")
     
     c.execute('''CREATE TABLE IF NOT EXISTS deposit_requests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,13 +136,13 @@ def init_db():
 init_db()
 
 def generate_code():
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
+    return ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(8))
 
 def generate_wallet_address():
-    return 'W' + ''.join(random.choices(string.ascii_uppercase + string.digits, k=15))
+    return 'W' + ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(15))
 
 def get_or_create_wallet_address(user_id):
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     try:
         c.execute("SELECT wallet_address FROM users WHERE id = ?", (user_id,))
@@ -135,34 +165,42 @@ def get_or_create_wallet_address(user_id):
 def hash_password(password):
     return hashlib.sha256(password.encode()).hexdigest()
 
-def get_user_avatar(tg_id):
+@app.get('/avatar')
+def avatar():
+    user_id = session.get('user_id')
+    if not user_id:
+        abort(404)
+    with closing(connect_db()) as conn:
+        row = conn.execute('SELECT tg_id FROM users WHERE id = ? AND banned = 0', (user_id,)).fetchone()
+    if not row or not row[0]:
+        abort(404)
     try:
-        photos = bot.get_user_profile_photos(tg_id, limit=1)
+        photos = bot.get_user_profile_photos(row[0], limit=1)
         if photos.total_count > 0:
-            file_id = photos.photos[0][0].file_id
-            file_info = bot.get_file(file_id)
-            return f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_info.file_path}"
-    except Exception as e:
-        print(f"Ошибка получения аватарки: {e}")
-    return None
+            file = bot.get_file(photos.photos[0][0].file_id)
+            # Never expose the authenticated Telegram file URL to the browser.
+            if file.file_path and file.file_path.lower().endswith(('.jpg', '.jpeg')):
+                content = bot.download_file(file.file_path)
+                if content:
+                    response = send_file(BytesIO(content), mimetype='image/jpeg')
+                    response.headers['Cache-Control'] = 'private, no-store'
+                    return response
+    except Exception:
+        app.logger.warning('Could not load Telegram avatar')
+    abort(404)
 
-def add_transaction(user_id, transaction_type, amount, description="", status="completed"):
-    conn = sqlite3.connect('wallet.db')
-    c = conn.cursor()
-    try:
-        c.execute("""
-            INSERT INTO transactions (user_id, transaction_type, amount, description, status)
-            VALUES (?, ?, ?, ?, ?)
-        """, (user_id, transaction_type, amount, description, status))
-        conn.commit()
-    except Exception as e:
-        print(f"Ошибка добавления транзакции: {e}")
-    finally:
-        conn.close()
+
+def add_transaction(cursor, user_id, transaction_type, amount, description="", status="completed"):
+    cursor.execute(
+        """INSERT INTO transactions (user_id, transaction_type, amount, description, status)
+           VALUES (?, ?, ?, ?, ?)""",
+        (user_id, transaction_type, amount, description, status),
+    )
+
 
 @bot.message_handler(commands=['start'])
 def start_bot(message):
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -247,7 +285,7 @@ def start_bot(message):
 
 @bot.message_handler(commands=['balance'])
 def balance_bot(message):
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -293,10 +331,11 @@ def confirm_deposit(message):
         bot.send_message(message.chat.id, "❌ Неверный формат команды.")
         return
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
+        c.execute('BEGIN IMMEDIATE')
         c.execute("SELECT user_id, amount, status FROM deposit_requests WHERE id = ?", (request_id,))
         request_data = c.fetchone()
         
@@ -312,7 +351,7 @@ def confirm_deposit(message):
         
         c.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (amount, user_id))
         c.execute("UPDATE deposit_requests SET status = 'confirmed' WHERE id = ?", (request_id,))
-        add_transaction(user_id, 'deposit', amount, f'Пополнение баланса на {amount:.2f} ₽')
+        add_transaction(c, user_id, 'deposit', amount, f'Пополнение баланса на {amount:.2f} ₽')
         conn.commit()
         
         c.execute("SELECT tg_id, balance FROM users WHERE id = ?", (user_id,))
@@ -349,10 +388,11 @@ def reject_deposit(message):
         bot.send_message(message.chat.id, "❌ Неверный формат команды.")
         return
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
+        c.execute('BEGIN IMMEDIATE')
         c.execute("SELECT user_id, amount, status FROM deposit_requests WHERE id = ?", (request_id,))
         request_data = c.fetchone()
         
@@ -393,7 +433,7 @@ def reject_deposit(message):
 
 @bot.message_handler(commands=['history'])
 def history_bot(message):
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -457,11 +497,12 @@ def login():
             if not username:
                 return render_template('login.html', step='username', error="Введите username")
             
-            if username == "admin123":
+            if ADMIN_LOGIN_CODE and hmac.compare_digest(username.encode('utf-8'), ADMIN_LOGIN_CODE.encode('ascii')):
+                session.clear()
                 session['admin'] = True
                 return redirect(url_for('admin_panel'))
             
-            conn = sqlite3.connect('wallet.db')
+            conn = connect_db()
             c = conn.cursor()
             try:
                 c.execute("SELECT tg_id FROM users WHERE username = ?", (username,))
@@ -505,9 +546,10 @@ def login():
             if not code_input:
                 return render_template('login.html', step='code', username=username, error="Введите код")
             
-            conn = sqlite3.connect('wallet.db')
+            conn = connect_db()
             c = conn.cursor()
             try:
+                c.execute('BEGIN IMMEDIATE')
                 c.execute("""
                     SELECT username FROM login_codes 
                     WHERE code = ? AND username = ? AND created_at > datetime('now', '-15 minutes')
@@ -529,6 +571,8 @@ def login():
                     session.clear()
                     return render_template('login.html', step='username', error="Вы забанены. Обратитесь к администратору.")
                 
+                c.execute("DELETE FROM login_codes WHERE code = ?", (code_input,))
+                conn.commit()
                 if not password_hash:
                     session['step'] = 'register_password'
                     session['user_id_temp'] = user_id
@@ -556,7 +600,7 @@ def login():
             if password != password_confirm:
                 return render_template('login.html', step='register_password', username=username, error="Пароли не совпадают")
             
-            conn = sqlite3.connect('wallet.db')
+            conn = connect_db()
             c = conn.cursor()
             try:
                 password_hash = hash_password(password)
@@ -587,7 +631,7 @@ def login():
             if not password:
                 return render_template('login.html', step='password', username=username, error="Введите пароль")
             
-            conn = sqlite3.connect('wallet.db')
+            conn = connect_db()
             c = conn.cursor()
             try:
                 c.execute("SELECT password_hash, balance, banned FROM users WHERE id = ?", (user_id,))
@@ -629,14 +673,14 @@ def login_direct():
     if 'user_id' in session:
         return redirect(url_for('home'))
     
-    data = request.get_json()
+    data = read_json()
     username = data.get('username', '').strip().lower()
     password = data.get('password', '')
     
     if not username or not password:
         return jsonify({'success': False, 'error': 'Заполните все поля'}), 400
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -672,18 +716,21 @@ def home():
     if 'user_id' not in session:
         return redirect(url_for('login'))
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
         c.execute("SELECT balance, tg_id FROM users WHERE id = ?", (session['user_id'],))
         result = c.fetchone()
+        if result is None:
+            session.clear()
+            return redirect(url_for('login'))
         balance = result[0] or 0.0
         tg_id = result[1]
         session['balance'] = balance
         
         wallet_address = get_or_create_wallet_address(session['user_id'])
-        avatar_url = get_user_avatar(tg_id) if tg_id else None
+        avatar_url = url_for('avatar') if tg_id else None
         
         c.execute("""
             SELECT transaction_type, amount, description, created_at
@@ -719,14 +766,16 @@ def home():
 def deposit():
     if 'user_id' not in session:
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
+    if ADMIN_TG_ID <= 0:
+        return jsonify({'success': False, 'error': 'Пополнение временно недоступно'}), 503
     
-    data = request.get_json()
-    amount = float(data.get('amount', 0))
+    data = read_json()
+    amount = positive_amount(data.get('amount'))
     
-    if amount <= 0:
+    if amount is None:
         return jsonify({'success': False, 'error': 'Неверная сумма'}), 400
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -792,23 +841,30 @@ def transfer():
     if 'user_id' not in session:
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
     
-    data = request.get_json()
-    recipient_address = data.get('recipient_address', '').strip()
-    amount = float(data.get('amount', 0))
+    data = read_json()
+    address_input = data.get('recipient_address')
+    recipient_address = address_input.strip() if isinstance(address_input, str) else ''
+    amount = positive_amount(data.get('amount'))
     description = data.get('description', '')
+    if not isinstance(description, str) or len(description) > 250:
+        return jsonify({'success': False, 'error': 'Комментарий должен быть не длиннее 250 символов'}), 400
     
     if not recipient_address:
         return jsonify({'success': False, 'error': 'Введите адрес получателя'}), 400
     
-    if amount <= 0:
+    if amount is None:
         return jsonify({'success': False, 'error': 'Неверная сумма'}), 400
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
+        c.execute('BEGIN IMMEDIATE')
         c.execute("SELECT balance FROM users WHERE id = ?", (session['user_id'],))
-        sender_balance = c.fetchone()[0] or 0.0
+        sender = c.fetchone()
+        if sender is None:
+            return jsonify({'success': False, 'error': 'Пользователь не найден'}), 404
+        sender_balance = sender[0] or 0.0
         
         if sender_balance < amount:
             return jsonify({'success': False, 'error': 'Недостаточно средств'}), 400
@@ -833,8 +889,8 @@ def transfer():
         desc_sender = f'Перевод пользователю @{recipient_username}: {amount:.2f} ₽' + (f' ({description})' if description else '')
         desc_recipient = f'Перевод от @{session["username"]}: {amount:.2f} ₽' + (f' ({description})' if description else '')
         
-        add_transaction(session['user_id'], 'transfer_out', amount, desc_sender)
-        add_transaction(recipient_id, 'transfer_in', amount, desc_recipient)
+        add_transaction(c, session['user_id'], 'transfer_out', amount, desc_sender)
+        add_transaction(c, recipient_id, 'transfer_in', amount, desc_recipient)
         
         conn.commit()
         
@@ -850,7 +906,7 @@ def transfer():
                     f"Сумма: <b>{amount:.2f} ₽</b>\n"
                     f"От адреса: <code>{sender_address}</code>\n"
                     f"От пользователя: @{session['username']}\n"
-                    f"{f'Комментарий: {description}' if description else ''}\n\n"
+                    f"{f'Комментарий: {escape(description)}' if description else ''}\n\n"
                     f"Ваш новый баланс будет обновлен на сайте.",
                     parse_mode='HTML'
                 )
@@ -874,7 +930,7 @@ def transactions():
     if 'user_id' not in session:
         return redirect(url_for('login'))
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -915,7 +971,7 @@ def admin_get_data():
     if not session.get('admin'):
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -975,17 +1031,18 @@ def admin_give_balance():
     if not session.get('admin'):
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
     
-    data = request.get_json()
+    data = read_json()
     tg_id = data.get('tg_id')
-    amount = float(data.get('amount', 0))
+    amount = positive_amount(data.get('amount'))
     
-    if amount <= 0:
+    if amount is None:
         return jsonify({'success': False, 'error': 'Неверная сумма'}), 400
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
+        c.execute('BEGIN IMMEDIATE')
         c.execute("SELECT id FROM users WHERE tg_id = ?", (tg_id,))
         user = c.fetchone()
         
@@ -994,7 +1051,7 @@ def admin_give_balance():
         
         user_id = user[0]
         c.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (amount, user_id))
-        add_transaction(user_id, 'admin_give', amount, f'Выдача администратором: {amount:.2f} ₽')
+        add_transaction(c, user_id, 'admin_give', amount, f'Выдача администратором: {amount:.2f} ₽')
         
         conn.commit()
         return jsonify({'success': True})
@@ -1009,10 +1066,10 @@ def admin_ban_user():
     if not session.get('admin'):
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
     
-    data = request.get_json()
+    data = read_json()
     tg_id = data.get('tg_id')
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -1036,10 +1093,10 @@ def admin_unban_user():
     if not session.get('admin'):
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
     
-    data = request.get_json()
+    data = read_json()
     tg_id = data.get('tg_id')
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -1057,9 +1114,9 @@ def admin_update_settings():
     if not session.get('admin'):
         return jsonify({'success': False, 'error': 'Unauthorized'}), 401
     
-    data = request.get_json()
+    data = read_json()
     
-    conn = sqlite3.connect('wallet.db')
+    conn = connect_db()
     c = conn.cursor()
     
     try:
@@ -1101,11 +1158,10 @@ def run_bot():
 
 if __name__ == '__main__':
     print("Инициализация приложения...")
-    init_db()
     
     t = threading.Thread(target=run_bot)
     t.daemon = True
     t.start()
     
-    print("Запуск веб-сервера на http://46.202.82.69:1218")
+    print("Запуск веб-сервера на порту 1218")
     app.run(host='0.0.0.0', port=1218, debug=False)
