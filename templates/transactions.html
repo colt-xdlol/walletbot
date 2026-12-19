@@ -42,7 +42,7 @@
                     <div class="transaction-date">{{ trans.date }}</div>
                 </div>
                 <div class="transaction-amount {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}positive{% else %}negative{% endif %}">
-                    {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}+{% else %}-{% endif %}{{ "%.2f"|format(trans.amount) }} ₽
+                    {% if trans.type == 'deposit' or trans.type == 'admin_give' or trans.type == 'transfer_in' %}+{% else %}-{% endif %}{{ "%.2f"|format(trans.amount) }} USD
                 </div>
             </div>
             {% endfor %}
